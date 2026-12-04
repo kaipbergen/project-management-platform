@@ -65,6 +65,8 @@ async def redeem_share_token(raw_token: str, user: User, db: AsyncSession) -> Pr
         raise NotFoundError("Invalid or unknown join link")
     if share.expires_at.replace(tzinfo=timezone.utc) < now:
         raise UnauthorizedError("Join link has expired")
+    if share.used:
+        raise UnauthorizedError("Join link has already been used")
 
     existing = await db.execute(
         select(ProjectMember).where(

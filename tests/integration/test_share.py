@@ -80,6 +80,33 @@ class TestShareLink:
         info_resp = await client.get(f"/api/v1/projects/{project_id}/info", headers=joiner_headers)
         assert info_resp.status_code == 200
 
+    async def test_join_link_cannot_be_reused(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        create_resp = await client.post(
+            "/api/v1/projects", json={"name": "Single Use Project"}, headers=auth_headers
+        )
+        project_id = create_resp.json()["id"]
+
+        share_resp = await client.get(
+            f"/api/v1/projects/{project_id}/share",
+            params={"with": "joiner2@example.com"},
+            headers=auth_headers,
+        )
+        token = share_resp.json()["join_url"].split("token=")[1]
+
+        joiner_headers = await _second_user_headers(client, "share_joiner_reuse")
+        first_join = await client.get(
+            "/api/v1/join", params={"token": token}, headers=joiner_headers
+        )
+        assert first_join.status_code == 200
+
+        other_headers = await _second_user_headers(client, "share_second_claimant")
+        second_join = await client.get(
+            "/api/v1/join", params={"token": token}, headers=other_headers
+        )
+        assert second_join.status_code == 401
+
     async def test_join_with_invalid_token_fails(
         self, client: AsyncClient, auth_headers: dict
     ) -> None:
