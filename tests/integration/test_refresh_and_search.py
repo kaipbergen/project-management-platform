@@ -224,6 +224,52 @@ class TestProjectSearch:
         resp_empty = await client.get("/api/v1/projects?search=", headers=auth_headers)
         assert resp_all.json()["meta"]["total"] == resp_empty.json()["meta"]["total"]
 
+    async def test_search_with_literal_percent_is_not_treated_as_wildcard(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        # Unescaped, "%" in the search term is a SQL LIKE wildcard matching any
+        # run of characters, so searching for "100%" would also match names
+        # that merely start with "100" but have no percent sign at all.
+        await client.post(
+            "/api/v1/projects",
+            json={"name": "100% Done Project"},
+            headers=auth_headers,
+        )
+        await client.post(
+            "/api/v1/projects",
+            json={"name": "100 Percent Complete"},
+            headers=auth_headers,
+        )
+
+        resp = await client.get("/api/v1/projects?search=100%25", headers=auth_headers)
+        assert resp.status_code == 200
+        names = [p["name"] for p in resp.json()["items"]]
+        assert "100% Done Project" in names
+        assert "100 Percent Complete" not in names
+
+    async def test_search_with_literal_underscore_is_not_treated_as_wildcard(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        # Unescaped, "_" in the search term is a SQL LIKE wildcard matching any
+        # single character, so searching for "report_v1" would also match
+        # names like "reportxv1" that have some other character in its place.
+        await client.post(
+            "/api/v1/projects",
+            json={"name": "report_v1"},
+            headers=auth_headers,
+        )
+        await client.post(
+            "/api/v1/projects",
+            json={"name": "reportxv1"},
+            headers=auth_headers,
+        )
+
+        resp = await client.get("/api/v1/projects?search=report_v1", headers=auth_headers)
+        assert resp.status_code == 200
+        names = [p["name"] for p in resp.json()["items"]]
+        assert "report_v1" in names
+        assert "reportxv1" not in names
+
     async def test_search_combined_with_pagination(
         self, client: AsyncClient, auth_headers: dict
     ) -> None:

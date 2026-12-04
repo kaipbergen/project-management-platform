@@ -67,6 +67,18 @@ async def create_project(payload: ProjectCreate, owner: User, db: AsyncSession) 
     return result.scalar_one()
 
 
+_LIKE_ESCAPE_CHAR = "\\"
+
+
+def _escape_like_term(term: str) -> str:
+    """Escape ilike wildcards so a literal search for e.g. '%' or '_' doesn't match everything."""
+    return (
+        term.replace(_LIKE_ESCAPE_CHAR, _LIKE_ESCAPE_CHAR * 2)
+        .replace("%", f"{_LIKE_ESCAPE_CHAR}%")
+        .replace("_", f"{_LIKE_ESCAPE_CHAR}_")
+    )
+
+
 async def list_user_projects(
     user: User,
     db: AsyncSession,
@@ -83,11 +95,11 @@ async def list_user_projects(
     )
 
     if params.search:
-        term = f"%{params.search}%"
+        term = f"%{_escape_like_term(params.search)}%"
         base_query = base_query.where(
             or_(
-                Project.name.ilike(term),
-                Project.description.ilike(term),
+                Project.name.ilike(term, escape=_LIKE_ESCAPE_CHAR),
+                Project.description.ilike(term, escape=_LIKE_ESCAPE_CHAR),
             )
         )
 
