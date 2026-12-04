@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -8,6 +9,7 @@ from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, NotFoundError
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 def get_s3_client() -> Any:
@@ -66,7 +68,9 @@ def delete_file_from_s3(s3_key: str) -> None:
         client.delete_object(Bucket=settings.s3_bucket_name, Key=s3_key)
     except ClientError as e:
         # Log but don't raise — object may already be gone
-        print(f"[S3] Warning: could not delete {s3_key}: {e.response['Error']['Message']}")
+        logger.warning(
+            "Could not delete S3 object %s: %s", s3_key, e.response["Error"]["Message"]
+        )
 
 
 def delete_project_folder_from_s3(project_id: uuid.UUID) -> None:
