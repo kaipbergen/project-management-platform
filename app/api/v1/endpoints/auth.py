@@ -30,9 +30,12 @@ logger = logging.getLogger(__name__)
     "/register",
     response_model=UserOut,
     status_code=status.HTTP_201_CREATED,
-    summary="Register a new user",
+    summary="Register a new user (rate limited: 5/min per IP)",
 )
-async def register(payload: UserRegister, db: AsyncSession = Depends(get_db)) -> User:
+@limiter.limit("5/minute")
+async def register(
+    request: Request, payload: UserRegister, db: AsyncSession = Depends(get_db)
+) -> User:
     result = await db.execute(select(User).where(User.login == payload.login))
     if result.scalar_one_or_none():
         raise ConflictError(f"Login '{payload.login}' is already taken")

@@ -2,14 +2,11 @@
 
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.endpoints.auth import register
-from app.core.exceptions import ConflictError
-from app.schemas.schemas import UserRegister
+from app.core.limiter import limiter
 
 
 class TestRegister:
@@ -38,28 +35,27 @@ class TestRegister:
         resp = await client.post("/api/v1/auth/register", json=payload)
         assert resp.status_code == 409
 
-    async def test_register_race_condition_returns_conflict(self, db_session: AsyncSession) -> None:
+    async def test_register_race_condition_returns_conflict(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
         """
         The pre-insert SELECT check is racy: two concurrent requests for the
         same login can both pass it before either flushes. Simulate the loser
         hitting the unique constraint at flush time and assert it still gets
-        a 409 (via ConflictError), not an unhandled 500.
+        a 409, not an unhandled 500.
         """
-        payload = UserRegister(
-            login="race_user", password="Password123!", repeat_password="Password123!"
-        )
+        payload = {
+            "login": "race_user",
+            "password": "Password123!",
+            "repeat_password": "Password123!",
+        }
 
-        with (
-            patch.object(
-                db_session,
-                "flush",
-                AsyncMock(side_effect=IntegrityError("INSERT", {}, Exception())),
-            ),
-            pytest.raises(ConflictError) as exc_info,
+        with patch.object(
+            db_session, "flush", AsyncMock(side_effect=IntegrityError("INSERT", {}, Exception()))
         ):
-            await register(payload, db_session)
+            resp = await client.post("/api/v1/auth/register", json=payload)
 
-        assert exc_info.value.status_code == 409
+        assert resp.status_code == 409
 
     async def test_register_passwords_mismatch(self, client: AsyncClient) -> None:
         resp = await client.post(
@@ -89,6 +85,31 @@ class TestRegister:
             },
         )
         assert resp.status_code == 422
+
+    async def test_register_is_rate_limited(self, client: AsyncClient) -> None:
+        """
+        Registration has no auth to gate it, so without a rate limit an
+        unauthenticated client could spam account creation. The limiter is
+        disabled in the test env by default (see core/limiter.py) — flip it
+        on just for this test.
+        """
+        limiter.enabled = True
+        try:
+            statuses = []
+            for i in range(6):
+                resp = await client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "login": f"rl_user_{i}",
+                        "password": "Password123!",
+                        "repeat_password": "Password123!",
+                    },
+                )
+                statuses.append(resp.status_code)
+            assert statuses[:5] == [201] * 5
+            assert statuses[5] == 429
+        finally:
+            limiter.enabled = False
 
 
 class TestLogin:
