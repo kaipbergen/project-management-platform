@@ -1,6 +1,15 @@
 """Integration tests for /api/v1/auth endpoints."""
 
+from unittest.mock import AsyncMock, patch
+
+import pytest
 from httpx import AsyncClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.v1.endpoints.auth import register
+from app.core.exceptions import ConflictError
+from app.schemas.schemas import UserRegister
 
 
 class TestRegister:
@@ -28,6 +37,31 @@ class TestRegister:
         await client.post("/api/v1/auth/register", json=payload)
         resp = await client.post("/api/v1/auth/register", json=payload)
         assert resp.status_code == 409
+
+    async def test_register_race_condition_returns_conflict(
+        self, db_session: AsyncSession
+    ) -> None:
+        """
+        The pre-insert SELECT check is racy: two concurrent requests for the
+        same login can both pass it before either flushes. Simulate the loser
+        hitting the unique constraint at flush time and assert it still gets
+        a 409 (via ConflictError), not an unhandled 500.
+        """
+        payload = UserRegister(
+            login="race_user", password="Password123!", repeat_password="Password123!"
+        )
+
+        with (
+            patch.object(
+                db_session,
+                "flush",
+                AsyncMock(side_effect=IntegrityError("INSERT", {}, Exception())),
+            ),
+            pytest.raises(ConflictError) as exc_info,
+        ):
+            await register(payload, db_session)
+
+        assert exc_info.value.status_code == 409
 
     async def test_register_passwords_mismatch(self, client: AsyncClient) -> None:
         resp = await client.post(

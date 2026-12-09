@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -41,7 +42,15 @@ async def register(payload: UserRegister, db: AsyncSession = Depends(get_db)) ->
         hashed_password=hash_password(payload.password),
     )
     db.add(user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Two concurrent registrations for the same login can both pass the
+        # SELECT check above before either flushes — the unique constraint is
+        # the real guard. Without this, the loser gets an opaque 500 instead
+        # of the same 409 the sequential case already returns.
+        await db.rollback()
+        raise ConflictError(f"Login '{payload.login}' is already taken") from None
     return user
 
 
