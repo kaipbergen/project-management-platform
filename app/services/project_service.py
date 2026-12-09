@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.models.models import Project, ProjectMember, User
 from app.schemas.schemas import ProjectCreate, ProjectSearchParams, ProjectUpdate
+from app.services.s3_service import delete_project_folder_from_s3
 
 
 async def get_project_with_access(
@@ -149,6 +150,10 @@ async def delete_project(
     )
     member_logins = list(members_result.scalars().all())
     project_name = project.name
+
+    # Documents are cascade-deleted from the DB, but the underlying S3 objects
+    # are not — purge them explicitly or they're orphaned (and billed) forever.
+    delete_project_folder_from_s3(project_id)
 
     await db.delete(project)
     await db.flush()

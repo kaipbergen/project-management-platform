@@ -77,16 +77,22 @@ def delete_project_folder_from_s3(project_id: uuid.UUID) -> None:
     """Delete all S3 objects under a project's prefix."""
     client = get_s3_client()
     prefix = f"projects/{project_id}/"
-    paginator = client.get_paginator("list_objects_v2")
-    pages = paginator.paginate(Bucket=settings.s3_bucket_name, Prefix=prefix)
+    try:
+        paginator = client.get_paginator("list_objects_v2")
+        pages = paginator.paginate(Bucket=settings.s3_bucket_name, Prefix=prefix)
 
-    objects_to_delete: list[dict[str, str]] = []
-    for page in pages:
-        for obj in page.get("Contents", []):
-            objects_to_delete.append({"Key": obj["Key"]})
+        objects_to_delete: list[dict[str, str]] = []
+        for page in pages:
+            for obj in page.get("Contents", []):
+                objects_to_delete.append({"Key": obj["Key"]})
 
-    if objects_to_delete:
-        client.delete_objects(
-            Bucket=settings.s3_bucket_name,
-            Delete={"Objects": objects_to_delete, "Quiet": True},
+        if objects_to_delete:
+            client.delete_objects(
+                Bucket=settings.s3_bucket_name,
+                Delete={"Objects": objects_to_delete, "Quiet": True},
+            )
+    except ClientError as e:
+        # Log but don't raise — the project is already gone from the DB either way
+        logger.warning(
+            "Could not clean up S3 objects under %s: %s", prefix, e.response["Error"]["Message"]
         )

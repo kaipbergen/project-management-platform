@@ -1,5 +1,6 @@
 """Integration tests for /api/v1/projects endpoints."""
 
+import io
 import uuid
 
 from httpx import AsyncClient
@@ -179,6 +180,34 @@ class TestDeleteProject:
         # Participant tries to delete
         resp = await client.delete(f"/api/v1/projects/{project_id}", headers=participant_headers)
         assert resp.status_code == 403
+
+    async def test_delete_project_purges_s3_objects(
+        self, client: AsyncClient, auth_headers: dict, mock_s3
+    ) -> None:
+        """Regression test: deleting a project must not orphan its S3 documents."""
+        create_resp = await client.post(
+            "/api/v1/projects",
+            json={"name": "Project With Docs"},
+            headers=auth_headers,
+        )
+        project_id = create_resp.json()["id"]
+
+        upload_resp = await client.post(
+            f"/api/v1/projects/{project_id}/documents",
+            files={"files": ("report.pdf", io.BytesIO(b"%PDF-1.4 content"), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert upload_resp.status_code == 201
+
+        prefix = f"projects/{project_id}/"
+        before = mock_s3.list_objects_v2(Bucket="test-bucket", Prefix=prefix)
+        assert before["KeyCount"] == 1
+
+        resp = await client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers)
+        assert resp.status_code == 204
+
+        after = mock_s3.list_objects_v2(Bucket="test-bucket", Prefix=prefix)
+        assert after["KeyCount"] == 0
 
 
 class TestInviteUser:
