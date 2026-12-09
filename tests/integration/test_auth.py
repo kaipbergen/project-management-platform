@@ -38,9 +38,7 @@ class TestRegister:
         resp = await client.post("/api/v1/auth/register", json=payload)
         assert resp.status_code == 409
 
-    async def test_register_race_condition_returns_conflict(
-        self, db_session: AsyncSession
-    ) -> None:
+    async def test_register_race_condition_returns_conflict(self, db_session: AsyncSession) -> None:
         """
         The pre-insert SELECT check is racy: two concurrent requests for the
         same login can both pass it before either flushes. Simulate the loser
