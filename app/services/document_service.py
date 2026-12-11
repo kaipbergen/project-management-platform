@@ -125,12 +125,16 @@ async def update_document(
             f"Update would exceed {settings.project_storage_limit_mb}MB project limit"
         )
 
-    # Delete old S3 object and upload new one
-    delete_file_from_s3(doc.s3_key)
-
+    # Upload the new object before touching the old one: upload_file_to_s3 can raise
+    # (bad request to S3), and if we deleted the old object first that failure would
+    # leave the document pointing at an s3_key that no longer exists in the bucket.
     new_s3_key = build_s3_key(doc.project_id, document_id, file.filename or doc.filename)
     content_type = file.content_type or "application/octet-stream"
     upload_file_to_s3(data, new_s3_key, content_type)
+
+    old_s3_key = doc.s3_key
+    if old_s3_key != new_s3_key:
+        delete_file_from_s3(old_s3_key)
 
     doc.filename = file.filename or doc.filename
     doc.s3_key = new_s3_key

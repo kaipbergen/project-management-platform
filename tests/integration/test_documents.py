@@ -196,6 +196,151 @@ class TestDownloadDocument:
         assert resp.status_code == 404
 
 
+class TestUpdateDocument:
+    async def test_replaces_file_and_updates_metadata(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        proj = await client.post(
+            "/api/v1/projects",
+            json={"name": "Update Doc Project"},
+            headers=auth_headers,
+        )
+        project_id = proj.json()["id"]
+
+        with patch("app.services.document_service.upload_file_to_s3"):
+            upload_resp = await client.post(
+                f"/api/v1/projects/{project_id}/documents",
+                files={"files": ("original.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+                headers=auth_headers,
+            )
+        doc_id = upload_resp.json()[0]["id"]
+
+        new_content = _make_pdf_bytes() + b"-more-content"
+        with (
+            patch("app.services.document_service.upload_file_to_s3") as mock_upload,
+            patch("app.services.document_service.delete_file_from_s3") as mock_delete,
+        ):
+            resp = await client.put(
+                f"/api/v1/documents/{doc_id}",
+                files={"file": ("replacement.pdf", io.BytesIO(new_content), "application/pdf")},
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["filename"] == "replacement.pdf"
+        assert data["size_bytes"] == len(new_content)
+        # New content uploaded, old object cleaned up, and the delete must only
+        # happen after the upload succeeded.
+        mock_upload.assert_called_once()
+        mock_delete.assert_called_once()
+
+    async def test_old_object_kept_when_upload_fails(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        """
+        If the new upload fails, the old S3 object must not be deleted — otherwise
+        the document would be left pointing at an s3_key that no longer exists.
+        """
+        proj = await client.post(
+            "/api/v1/projects",
+            json={"name": "Failed Update Project"},
+            headers=auth_headers,
+        )
+        project_id = proj.json()["id"]
+
+        with patch("app.services.document_service.upload_file_to_s3"):
+            upload_resp = await client.post(
+                f"/api/v1/projects/{project_id}/documents",
+                files={"files": ("keep.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+                headers=auth_headers,
+            )
+        doc_id = upload_resp.json()[0]["id"]
+
+        from app.core.exceptions import BadRequestError
+
+        with (
+            patch(
+                "app.services.document_service.upload_file_to_s3",
+                side_effect=BadRequestError("S3 upload failed"),
+            ),
+            patch("app.services.document_service.delete_file_from_s3") as mock_delete,
+        ):
+            resp = await client.put(
+                f"/api/v1/documents/{doc_id}",
+                files={"file": ("replacement.pdf", io.BytesIO(b"new data"), "application/pdf")},
+                headers=auth_headers,
+            )
+
+        assert resp.status_code == 400
+        mock_delete.assert_not_called()
+
+        # Document metadata must be unchanged — still points at the original file.
+        get_resp = await client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers)
+        assert get_resp.json()["filename"] == "keep.pdf"
+
+    async def test_participant_can_update_document(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        """Any project member may replace a file (consistent with upload access)."""
+        proj = await client.post(
+            "/api/v1/projects",
+            json={"name": "Participant Update Project"},
+            headers=auth_headers,
+        )
+        project_id = proj.json()["id"]
+
+        with patch("app.services.document_service.upload_file_to_s3"):
+            upload_resp = await client.post(
+                f"/api/v1/projects/{project_id}/documents",
+                files={"files": ("shared.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+                headers=auth_headers,
+            )
+        doc_id = upload_resp.json()[0]["id"]
+
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "login": "doc_updater",
+                "password": "Password123!",
+                "repeat_password": "Password123!",
+            },
+        )
+        await client.post(
+            f"/api/v1/projects/{project_id}/invite",
+            json={"user_login": "doc_updater"},
+            headers=auth_headers,
+        )
+        login_resp = await client.post(
+            "/api/v1/auth/login",
+            json={"login": "doc_updater", "password": "Password123!"},
+        )
+        part_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+        with (
+            patch("app.services.document_service.upload_file_to_s3"),
+            patch("app.services.document_service.delete_file_from_s3"),
+        ):
+            resp = await client.put(
+                f"/api/v1/documents/{doc_id}",
+                files={
+                    "file": ("updated.pdf", io.BytesIO(b"participant update"), "application/pdf")
+                },
+                headers=part_headers,
+            )
+        assert resp.status_code == 200
+
+    async def test_update_nonexistent_document(
+        self, client: AsyncClient, auth_headers: dict
+    ) -> None:
+        resp = await client.put(
+            f"/api/v1/documents/{uuid.uuid4()}",
+            files={"file": ("x.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 404
+
+
 class TestDeleteDocument:
     async def test_owner_can_delete_document(self, client: AsyncClient, auth_headers: dict) -> None:
         proj = await client.post(
