@@ -33,7 +33,7 @@ dev = [
     "pytest-cov>=5.0.0",
     "httpx>=0.27.0",
     "moto[s3,lambda]>=5.0.0",
-    "ruff>=0.4.4",
+    "ruff==0.17.6",
     "mypy>=1.10.0",
 ]
 
