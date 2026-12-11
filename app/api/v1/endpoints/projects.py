@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.models.models import User
 from app.schemas.schemas import (
     InviteRequest,
+    MemberOut,
     MessageResponse,
     PageMeta,
     ProjectCreate,
@@ -131,7 +132,7 @@ async def delete_project_endpoint(
 
 @router.get(
     "/{project_id}/members",
-    response_model=list[dict[str, Any]],
+    response_model=list[MemberOut],
     summary="List all members of a project",
 )
 async def list_members_endpoint(

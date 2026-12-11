@@ -75,6 +75,7 @@ class TestMembersEndpoint:
         members = resp.json()
         assert len(members) == 1
         assert members[0]["role"] == "owner"
+        assert members[0]["user_id"] == proj.json()["owner_id"]
 
     async def test_members_include_invited_participant(
         self, client: AsyncClient, auth_headers: dict

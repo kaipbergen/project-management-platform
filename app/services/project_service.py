@@ -200,11 +200,17 @@ async def list_project_members(
     await get_project_with_access(project_id, user, db)
 
     result = await db.execute(
-        select(User.login, ProjectMember.role, ProjectMember.joined_at)
+        select(User.id.label("user_id"), User.login, ProjectMember.role, ProjectMember.joined_at)
         .join(ProjectMember, ProjectMember.user_id == User.id)
         .where(ProjectMember.project_id == project_id)
         .order_by(ProjectMember.joined_at)
     )
     return [
-        {"login": row.login, "role": row.role, "joined_at": row.joined_at} for row in result.all()
+        {
+            "user_id": row.user_id,
+            "login": row.login,
+            "role": row.role,
+            "joined_at": row.joined_at,
+        }
+        for row in result.all()
     ]
