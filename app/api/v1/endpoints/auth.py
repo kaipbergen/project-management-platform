@@ -81,9 +81,11 @@ async def login(
 @router.post(
     "/refresh",
     response_model=TokenPair,
-    summary="Exchange a refresh token for a new token pair (rotation)",
+    summary="Exchange a refresh token for a new token pair (rotation, rate limited: 20/min per IP)",
 )
+@limiter.limit("20/minute")
 async def refresh(
+    request: Request,
     payload: RefreshRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TokenPair:

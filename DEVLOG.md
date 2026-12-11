@@ -117,8 +117,13 @@ What I did:
   `/projects/{id}/members`, and `PATCH /documents/{id}/metadata` — all four exist,
   are tested, and are routed, just never documented. Added them and refreshed the
   Features list (refresh-token rotation, rate limiting, member listing).
+- **Rate-limited `/auth/refresh`**: it takes no auth, like register/login, but unlike
+  them had no limit at all — a free endpoint for anyone to hammer. Added the same
+  `@limiter.limit` pattern (20/min, more generous than login since legitimate clients
+  refresh more often than they log in), with a test following the existing
+  register-rate-limit pattern.
 
-Verified: `bash run_tests.sh` (93/93 passing), `ruff check .`, `ruff format --check .`,
+Verified: `bash run_tests.sh` (94/94 passing), `ruff check .`, `ruff format --check .`,
 `mypy app` all clean before and after each change.
 
 Ideas for next time:
@@ -130,7 +135,6 @@ Ideas for next time:
   upload close to the limit is still bounded today, but a dedicated per-file limit
   (e.g. reject anything over the project limit outright, independent of current
   usage) would give a clearer error than the aggregate check currently produces.
-- `/auth/refresh` and `/auth/logout` have no rate limit, unlike `/auth/register` and
-  `/auth/login`. Refresh tokens are 512-bit random so brute force isn't realistic,
-  but an unauthenticated `/auth/refresh` is still a free endpoint to hammer; worth a
-  generous limit purely as abuse-prevention hygiene.
+- `/auth/logout` still has no rate limit. Lower priority than refresh was (it only
+  revokes a token the caller already has to supply), but worth the same treatment
+  for consistency if another auth-hardening pass happens.

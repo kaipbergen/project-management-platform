@@ -2,6 +2,8 @@
 
 from httpx import AsyncClient
 
+from app.core.limiter import limiter
+
 # ── Refresh token flow ────────────────────────────────────────────────────────
 
 
@@ -161,6 +163,25 @@ class TestRefreshToken:
             headers={"Authorization": f"Bearer {new_access}"},
         )
         assert resp.status_code == 200
+
+    async def test_refresh_is_rate_limited(self, client: AsyncClient) -> None:
+        """
+        /auth/refresh takes no auth, so without a rate limit it's a free endpoint
+        for an attacker to hammer. The limiter is disabled in the test env by
+        default (see core/limiter.py) — flip it on just for this test.
+        """
+        limiter.enabled = True
+        try:
+            statuses = []
+            for _ in range(21):
+                resp = await client.post(
+                    "/api/v1/auth/refresh", json={"refresh_token": "not-a-real-token"}
+                )
+                statuses.append(resp.status_code)
+            assert statuses[:20] == [401] * 20
+            assert statuses[20] == 429
+        finally:
+            limiter.enabled = False
 
 
 # ── Search ────────────────────────────────────────────────────────────────────
