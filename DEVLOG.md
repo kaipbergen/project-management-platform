@@ -87,3 +87,50 @@ Ideas for next time:
   `delete_project_folder_from_s3` and the Lambda's `_extract_project_id`/
   `_calculate_project_size` only ever match by literal prefix, so a `/` or `..` in a
   filename can't escape a project's key prefix. No fix needed; closing this one out.
+
+## 2026-12-11
+
+What I did:
+- **Fixed `document_service.update_document`'s delete-before-upload ordering**: it
+  deleted the old S3 object first and only then uploaded the replacement.
+  `upload_file_to_s3` raises `BadRequestError` on a `ClientError`, and that path left
+  the document's `s3_key` pointing at an object no longer in the bucket — a
+  previously-working document could be permanently broken by a single failed update,
+  with the DB giving no sign anything was wrong. Reordered to upload first, delete
+  old after (guarding the unchanged-filename case so the fresh upload isn't deleted
+  by its own cleanup step). This also closed a real gap: there were no tests at all
+  for `update_document` before today; added four covering the happy path, the fix
+  itself (reverted it locally first to confirm the new test actually fails without
+  the fix, then restored it), permission, and 404.
+- **Pinned `ruff` to an exact version** (`==0.17.6`, matching the local toolchain)
+  instead of `>=0.4.4` — the 2026-12-09 session already hit CI silently going red
+  because a newer resolved ruff changed its own formatting opinion; an unbounded
+  range just lets that recur.
+- **Wired up the unused `MemberOut` schema**: `GET /projects/{id}/members` declared
+  `response_model=list[dict[str, Any]]`, so FastAPI emitted an untyped "any object"
+  OpenAPI schema, and the `MemberOut` model (clearly meant for this response —
+  `login`, `role`, `joined_at`, `user_id`) sat unused. The underlying query didn't
+  even select `user_id`, so no caller could get it regardless. Added it to the query
+  and switched the endpoint to the typed schema; extended the existing member test
+  to assert `user_id` is present and correct.
+- **README endpoint table was out of date**: missing `/auth/refresh`, `/auth/logout`,
+  `/projects/{id}/members`, and `PATCH /documents/{id}/metadata` — all four exist,
+  are tested, and are routed, just never documented. Added them and refreshed the
+  Features list (refresh-token rotation, rate limiting, member listing).
+
+Verified: `bash run_tests.sh` (93/93 passing), `ruff check .`, `ruff format --check .`,
+`mypy app` all clean before and after each change.
+
+Ideas for next time:
+- `document_service.patch_document_metadata` lets any member rename a document
+  without re-validating that the new filename's extension still matches the file
+  actually stored at `s3_key` — probably fine since the content-type doesn't change,
+  but worth a second look if document previews ever start trusting the extension.
+- No per-file upload size cap, only the aggregate 100MB project limit — a single
+  upload close to the limit is still bounded today, but a dedicated per-file limit
+  (e.g. reject anything over the project limit outright, independent of current
+  usage) would give a clearer error than the aggregate check currently produces.
+- `/auth/refresh` and `/auth/logout` have no rate limit, unlike `/auth/register` and
+  `/auth/login`. Refresh tokens are 512-bit random so brute force isn't realistic,
+  but an unauthenticated `/auth/refresh` is still a free endpoint to hammer; worth a
+  generous limit purely as abuse-prevention hygiene.

@@ -13,10 +13,12 @@ A production-grade project management API
 - **Pydantic v2** — full request/response validation
 
 ## Features
-- User registration & login with hashed passwords (bcrypt)
+- User registration & login with hashed passwords (bcrypt), rate limited per IP
+- JWT access + refresh tokens with rotation and reuse detection
 - Project CRUD with owner-only delete
-- Document upload/download via S3 presigned URLs
+- Document upload/download/update via S3 presigned URLs
 - Invite users to projects (owner-only), granting participant access
+- List project members, with an optional hashed/single-use share join link
 - AWS Lambda triggered on S3 events: sums file sizes, enforces 100MB project limit
 - Full test suite (pytest-asyncio + moto for AWS mocking)
 - CI/CD: lint (ruff), type-check (mypy), test, Docker build & push, deploy
@@ -39,19 +41,23 @@ docker compose -f docker-compose.yml -f docker-compose.localstack.yml up --build
 ## API Endpoints
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/v1/auth/register` | Register user |
-| POST | `/api/v1/auth/login` | Login → JWT |
+| POST | `/api/v1/auth/register` | Register user (rate limited: 5/min per IP) |
+| POST | `/api/v1/auth/login` | Login → access + refresh token pair (rate limited: 10/min per IP) |
+| POST | `/api/v1/auth/refresh` | Exchange a refresh token for a new pair (rotation) |
+| POST | `/api/v1/auth/logout` | Revoke the current refresh token |
 | POST | `/api/v1/projects` | Create project |
-| GET | `/api/v1/projects` | List accessible projects |
+| GET | `/api/v1/projects` | List / search accessible projects (paginated, `?search=`) |
 | GET | `/api/v1/projects/{id}/info` | Project details |
 | PUT | `/api/v1/projects/{id}/info` | Update project |
 | DELETE | `/api/v1/projects/{id}` | Delete project (owner only) |
+| GET | `/api/v1/projects/{id}/members` | List project members |
+| POST | `/api/v1/projects/{id}/invite` | Invite user (owner only) |
 | GET | `/api/v1/projects/{id}/documents` | List documents |
 | POST | `/api/v1/projects/{id}/documents` | Upload document(s) |
 | GET | `/api/v1/documents/{id}` | Download document |
-| PUT | `/api/v1/documents/{id}` | Update document |
-| DELETE | `/api/v1/documents/{id}` | Delete document |
-| POST | `/api/v1/projects/{id}/invite` | Invite user (owner only) |
+| PUT | `/api/v1/documents/{id}` | Replace a document's file |
+| PATCH | `/api/v1/documents/{id}/metadata` | Rename a document |
+| DELETE | `/api/v1/documents/{id}` | Delete document (owner only) |
 | GET | `/api/v1/projects/{id}/share?with=<email>` | Generate hashed join link, email it (owner only, optional) |
 | GET | `/api/v1/join?token=<token>` | Redeem a share join link → participant access |
 | GET | `/api/v1/projects/{id}/storage` | Storage usage vs. project limit |
