@@ -21,6 +21,7 @@ from app.services.s3_service import (
 settings = get_settings()
 
 LIMIT_BYTES = settings.project_storage_limit_mb * 1024 * 1024
+MAX_FILE_SIZE_BYTES = settings.max_upload_file_size_mb * 1024 * 1024
 
 
 def _validate_file(file: UploadFile) -> None:
@@ -30,6 +31,21 @@ def _validate_file(file: UploadFile) -> None:
     if ext not in ALLOWED_EXTENSIONS:
         raise BadRequestError(
             f"File type '{ext}' not allowed. Accepted: {', '.join(ALLOWED_EXTENSIONS)}"
+        )
+
+
+def _check_file_size(file_size: int) -> None:
+    """
+    A dedicated per-file cap, independent of the aggregate project limit: without
+    it, a single upload is only ever bounded by whatever headroom happens to be
+    left under the project's 100MB total, which produces a confusing error message
+    that talks about the project total for what is really just "this file is too
+    big".
+    """
+    if file_size > MAX_FILE_SIZE_BYTES:
+        raise StorageLimitError(
+            f"File exceeds the {settings.max_upload_file_size_mb}MB per-file limit "
+            f"(got {file_size / 1024 / 1024:.2f}MB)"
         )
 
 
@@ -46,6 +62,7 @@ async def upload_documents(
         _validate_file(file)
         data = await file.read()
         file_size = len(data)
+        _check_file_size(file_size)
 
         # Check storage limit
         new_total = project.total_size_bytes + file_size
@@ -116,6 +133,7 @@ async def update_document(
     _validate_file(file)
     data = await file.read()
     new_size = len(data)
+    _check_file_size(new_size)
 
     # Check storage limit with size delta
     size_delta = new_size - doc.size_bytes

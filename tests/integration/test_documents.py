@@ -4,6 +4,7 @@ import io
 import uuid
 from unittest.mock import patch
 
+import pytest
 from httpx import AsyncClient
 
 
@@ -111,6 +112,32 @@ class TestUploadDocuments:
             headers=intruder_headers,
         )
         assert resp.status_code == 403
+
+    async def test_upload_rejects_file_over_per_file_limit(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """
+        A single file close to the aggregate 100MB project limit used to be
+        bounded only by whatever headroom happened to be left — this asserts
+        the dedicated per-file cap rejects it outright, independent of the
+        project's current usage.
+        """
+        monkeypatch.setattr("app.services.document_service.MAX_FILE_SIZE_BYTES", 10)
+
+        proj = await client.post(
+            "/api/v1/projects",
+            json={"name": "Big File Project"},
+            headers=auth_headers,
+        )
+        project_id = proj.json()["id"]
+
+        resp = await client.post(
+            f"/api/v1/projects/{project_id}/documents",
+            files={"files": ("big.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 413
+        assert "per-file limit" in resp.json()["detail"]
 
 
 class TestListDocuments:
@@ -339,6 +366,33 @@ class TestUpdateDocument:
             headers=auth_headers,
         )
         assert resp.status_code == 404
+
+    async def test_update_rejects_replacement_over_per_file_limit(
+        self, client: AsyncClient, auth_headers: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        proj = await client.post(
+            "/api/v1/projects",
+            json={"name": "Update Size Limit Project"},
+            headers=auth_headers,
+        )
+        project_id = proj.json()["id"]
+
+        with patch("app.services.document_service.upload_file_to_s3"):
+            upload_resp = await client.post(
+                f"/api/v1/projects/{project_id}/documents",
+                files={"files": ("orig.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+                headers=auth_headers,
+            )
+        doc_id = upload_resp.json()[0]["id"]
+
+        monkeypatch.setattr("app.services.document_service.MAX_FILE_SIZE_BYTES", 10)
+        resp = await client.put(
+            f"/api/v1/documents/{doc_id}",
+            files={"file": ("replacement.pdf", io.BytesIO(_make_pdf_bytes()), "application/pdf")},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 413
+        assert "per-file limit" in resp.json()["detail"]
 
 
 class TestDeleteDocument:

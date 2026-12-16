@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     # Lambda
     lambda_function_name: str = "project-file-size-calculator"
     project_storage_limit_mb: int = 100
+    max_upload_file_size_mb: int = 20
 
     # CORS
     allowed_origins: str = "http://localhost:3000"

@@ -16,7 +16,8 @@ A production-grade project management API
 - User registration & login with hashed passwords (bcrypt), rate limited per IP
 - JWT access + refresh tokens with rotation and reuse detection
 - Project CRUD with owner-only delete
-- Document upload/download/update via S3 presigned URLs
+- Document upload/download/update via S3 presigned URLs, with a per-file size cap
+  (20MB default) in addition to the aggregate project limit
 - Invite users to projects (owner-only), granting participant access
 - List project members, with an optional hashed/single-use share join link
 - AWS Lambda triggered on S3 events: sums file sizes, enforces 100MB project limit
