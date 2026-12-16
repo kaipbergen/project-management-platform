@@ -45,7 +45,7 @@ docker compose -f docker-compose.yml -f docker-compose.localstack.yml up --build
 | POST | `/api/v1/auth/register` | Register user (rate limited: 5/min per IP) |
 | POST | `/api/v1/auth/login` | Login → access + refresh token pair (rate limited: 10/min per IP) |
 | POST | `/api/v1/auth/refresh` | Exchange a refresh token for a new pair (rotation, rate limited: 20/min per IP) |
-| POST | `/api/v1/auth/logout` | Revoke the current refresh token |
+| POST | `/api/v1/auth/logout` | Revoke the current refresh token (rate limited: 10/min per IP) |
 | POST | `/api/v1/projects` | Create project |
 | GET | `/api/v1/projects` | List / search accessible projects (paginated, `?search=`) |
 | GET | `/api/v1/projects/{id}/info` | Project details |

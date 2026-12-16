@@ -95,9 +95,11 @@ async def refresh(
 @router.post(
     "/logout",
     response_model=MessageResponse,
-    summary="Revoke the current refresh token (logout)",
+    summary="Revoke the current refresh token (logout, rate limited: 10/min per IP)",
 )
+@limiter.limit("10/minute")
 async def logout(
+    request: Request,
     payload: RefreshRequest,
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:

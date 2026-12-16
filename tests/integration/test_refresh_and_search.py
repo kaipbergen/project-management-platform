@@ -139,6 +139,28 @@ class TestRefreshToken:
         resp = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh})
         assert resp.status_code == 401
 
+    async def test_logout_is_rate_limited(self, client: AsyncClient) -> None:
+        """
+        /auth/logout takes no auth beyond the refresh token itself, like
+        /auth/refresh — without a limit it's just as free for an attacker to
+        hammer. Unlike /auth/refresh, revoking an unknown token is a silent
+        no-op (200), so the pre-limit responses are 200s, not 401s. The
+        limiter is disabled in the test env by default (see core/limiter.py)
+        — flip it on just for this test.
+        """
+        limiter.enabled = True
+        try:
+            statuses = []
+            for _ in range(11):
+                resp = await client.post(
+                    "/api/v1/auth/logout", json={"refresh_token": "not-a-real-token"}
+                )
+                statuses.append(resp.status_code)
+            assert statuses[:10] == [200] * 10
+            assert statuses[10] == 429
+        finally:
+            limiter.enabled = False
+
     async def test_new_access_token_authorizes_requests(self, client: AsyncClient) -> None:
         await client.post(
             "/api/v1/auth/register",
