@@ -138,3 +138,45 @@ Ideas for next time:
 - `/auth/logout` still has no rate limit. Lower priority than refresh was (it only
   revokes a token the caller already has to supply), but worth the same treatment
   for consistency if another auth-hardening pass happens.
+
+## 2026-12-16
+
+What I did:
+- **Added a per-file upload size cap**: closed the first idea from last time —
+  uploads were only ever bounded by the aggregate 100MB project limit, so a single
+  file near that ceiling produced an error talking about the *project* total for
+  what's really just "this file is too big". Added `MAX_UPLOAD_FILE_SIZE_MB`
+  (20MB default, new `.env` setting) and a `_check_file_size` guard in
+  `document_service`, called in both `upload_documents` and `update_document`
+  before the aggregate check, with its own message. Tests patch the module-level
+  `MAX_FILE_SIZE_BYTES` constant down to a few bytes rather than uploading
+  real oversized payloads, following the same pattern already used for the
+  aggregate `LIMIT_BYTES` check.
+- **Rate-limited `/auth/logout`**: closed the second idea from last time —
+  logout took no auth beyond the refresh token itself, like refresh before it,
+  but had no limit. Added the same `@limiter.limit` pattern (10/min). The test
+  follows the existing refresh-rate-limit shape, but asserts `200`s (not `401`s)
+  for the pre-limit requests, since revoking an unknown token is a silent no-op
+  rather than an error.
+- **Closed a real test gap**: `GET /projects/{id}/storage` had zero test coverage
+  despite computing real numbers (byte→MB conversion, usage percent) and gating
+  access through `get_project_with_access`. Added tests for the empty-project
+  baseline, usage after an upload, no-access (403), and a nonexistent project
+  (404).
+
+Verified: `.venv/bin/python -m pytest tests/` (101/101 passing), `ruff check .`,
+`ruff format --check .`, `mypy app` all clean before and after each change.
+
+Ideas for next time:
+- `document_service.patch_document_metadata`'s extension-validation question
+  (carried over from 2026-12-11) is still open and still low priority.
+- The per-file cap and the aggregate project limit are two separate settings
+  (`MAX_UPLOAD_FILE_SIZE_MB`, `PROJECT_STORAGE_LIMIT_MB`) with no validation that
+  the former is sane relative to the latter — e.g. nothing stops someone from
+  configuring a per-file cap larger than the project limit, which would just
+  make the per-file check a no-op in practice. Not a bug today (both defaults
+  are sane), but worth a startup assertion if these become independently
+  configurable per deployment.
+- No test yet for the *aggregate* storage-limit rejection path (`StorageLimitError`
+  from exceeding `PROJECT_STORAGE_LIMIT_MB` itself, as opposed to the new
+  per-file cap) — same gap pattern as the per-file cap had before today.
